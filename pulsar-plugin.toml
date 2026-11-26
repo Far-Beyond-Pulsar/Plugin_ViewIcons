@@ -1,0 +1,14 @@
+# The `pulsar.view_icons` plugin's descriptor. Its root crate carries this file
+# (`pulsar_plugins::installed!`).
+id = "pulsar.view_icons"
+name = "Viewport Icons"
+description = "The editor viewport's icons: any plugin registers an image and publishes rows, and they are drawn at its objects"
+enabled_by_default = true
+provides = [
+  { id = "pulsar.view_icons.api", kind = "api", members = ["view-icons-api"], version = 1 },
+]
+requires = [
+  { id = "pulsar.portals.api", optional = true },
+]
+
+root = "view_icons_plugin"

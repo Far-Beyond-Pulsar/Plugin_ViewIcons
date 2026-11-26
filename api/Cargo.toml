@@ -1,0 +1,15 @@
+[package]
+name = "view-icons-api"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Viewport icons' public contract: the icon row a kind publishes and the image it is drawn with. The one crate another kind reads a viewport icon concept from."
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+bytemuck = { workspace = true, features = ["derive"] }
+helio-core = { workspace = true }
+pulsar_scenedb = { workspace = true }
+
+[lints]
+workspace = true

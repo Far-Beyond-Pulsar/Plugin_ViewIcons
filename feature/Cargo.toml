@@ -1,0 +1,41 @@
+[package]
+name = "helio-pass-billboard"
+version = "0.1.0"
+edition = "2021"
+description = "Helio render pass: camera-facing sprites, one image per source of rows"
+license = "MIT OR Apache-2.0"
+
+[features]
+default = ["gpu"]
+gpu = []
+# A row component for standalone hosts (`host_rows`): examples and tests
+# enable it; engines derive the rows from their own components.
+host-rows = ["dep:pulsar_scenedb_derive", "dep:serde_json"]
+
+[dependencies]
+view-icons-api = { workspace = true }
+log = { workspace = true }
+helio-frame-api = { workspace = true }
+helio-portal-api = { workspace = true }
+helio-feature-api = { workspace = true }
+image = { workspace = true, features = ["png"] }
+pulsar_reflection = { workspace = true }
+helio-core  = { workspace = true }
+wgpu      = { workspace = true }
+bytemuck  = { workspace = true, features = ["derive"] }
+pulsar_scenedb = { workspace = true }
+pulsar_scenedb_derive = { workspace = true, optional = true }
+# `#[derive(SceneStore)]` expands to `::serde_json`, `::wgpu` and reflection paths.
+serde_json = { workspace = true, optional = true }
+
+[dev-dependencies]
+image = { workspace = true, features = ["png"] }
+pollster = "=0.4.0"
+
+[[test]]
+name = "aspect_fit"
+path = "tests/aspect_fit.rs"
+
+[[test]]
+name = "scene_component"
+path = "tests/scene_component.rs"

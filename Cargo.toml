@@ -1,0 +1,24 @@
+[package]
+name = "view_icons_plugin"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Viewport icons (`pulsar.view_icons`): the plugin's root crate, which draws every registered icon"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+name = "view_icons_plugin"
+
+[features]
+dll = ["editor", "dep:plugin_editor_api", "plugin_editor_api/editor", "plugin_editor_api/shared-dylibs"]
+editor = []
+
+[dependencies]
+plugin_editor_api = { workspace = true, optional = true }
+pulsar_plugins = { workspace = true }
+engine_backend = { path = "../../../crates/core/engine_backend", default-features = false, features = ["render"] }
+helio-pass-billboard = { workspace = true }
+helio-feature-api = { workspace = true }
+
+[lints]
+workspace = true
