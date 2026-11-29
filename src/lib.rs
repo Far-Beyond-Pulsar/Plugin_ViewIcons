@@ -33,7 +33,7 @@ fn render_features() -> helio_feature_api::FeatureSet {
 }
 
 #[cfg(feature = "dll")]
-plugin_editor_api::export_plugin_build!();
+plugin_editor_api::export_library_plugin!();
 
 #[cfg(test)]
 mod tests {
