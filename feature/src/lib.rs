@@ -40,6 +40,8 @@ pub struct BillboardPass {
     /// The sources' buffer keys, for the graph's declaration.
     row_keys: &'static [&'static str],
     occluded_by_geometry: bool,
+    /// Asked every frame: whether the icons draw now (an editor capture hides them).
+    visible: fn() -> bool,
 }
 
 /// One kind of icon: its image, and the rows it is drawn over.
@@ -338,7 +340,13 @@ impl BillboardPass {
             sources,
             row_keys: interned(icons.iter().map(|icon| icon.rows).collect()),
             occluded_by_geometry: true,
+            visible: || true,
         }
+    }
+
+    /// Draw only while `visible` says so, asked every frame.
+    pub fn set_visibility(&mut self, visible: fn() -> bool) {
+        self.visible = visible;
     }
 
     pub fn set_occluded_by_geometry(&mut self, value: bool) {
@@ -496,7 +504,7 @@ impl RenderPass for BillboardPass {
     }
 
     fn execute(&mut self, ctx: &mut PassContext) -> HelioResult<()> {
-        if self.sources.iter().all(|source| source.instances == 0) {
+        if !(self.visible)() || self.sources.iter().all(|source| source.instances == 0) {
             return Ok(());
         }
         let count = ctx.registry.get(PORTAL_CHAIN_COUNT).unwrap_or_default();

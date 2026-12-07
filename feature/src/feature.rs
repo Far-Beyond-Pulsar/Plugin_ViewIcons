@@ -9,12 +9,22 @@ use crate::{BillboardPass, IconImage};
 /// Camera-facing sprites ([`crate`]).
 pub struct BillboardFeature {
     icons: Vec<IconImage>,
+    visible: fn() -> bool,
 }
 
 impl BillboardFeature {
     /// Draws each of `icons` over its own rows.
     pub fn new(icons: Vec<IconImage>) -> Self {
-        Self { icons }
+        Self {
+            icons,
+            visible: || true,
+        }
+    }
+
+    /// Draw only while `visible` says so (an editor capture hides the icons).
+    pub fn with_visibility(mut self, visible: fn() -> bool) -> Self {
+        self.visible = visible;
+        self
     }
 }
 
@@ -33,6 +43,7 @@ impl Feature for BillboardFeature {
         // The host supplies the rows every frame.
         registrar.node(host_input("billboards"));
         let icons = self.icons.clone();
+        let visible = self.visible;
         registrar.node(
             pass_node(
                 "billboard",
@@ -48,6 +59,7 @@ impl Feature for BillboardFeature {
                         &icons,
                     );
                     pass.set_occluded_by_geometry(true);
+                    pass.set_visibility(visible);
                     build.graph.add_pass(Box::new(pass));
                     Ok(())
                 },
