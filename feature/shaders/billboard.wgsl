@@ -144,8 +144,11 @@ fn fs_portal(in: VertexOut) -> @location(0) vec4<f32> {
         if mask != 0u && in.clip_pos.z <= bitcast<f32>(aperture.g) { discard; }
     } else {
         let chain = chains[in.occurrence - 1u];
+        // Bound to a local first: a fragment input's vec3 is a packed vector in
+        // Metal, which cannot be multiplied by a matrix until it is a float3.
+        let drawn: vec3<f32> = in.drawn_position;
         let p = transpose(portal_chain_rotation(chain)) *
-            (in.drawn_position - chain.content_to_drawn[3].xyz);
+            (drawn - chain.content_to_drawn[3].xyz);
         if !portal_outer_shows(chain, stages[chain.first_stage], p, mask) { discard; }
         for (var i = 1u; i < chain.stage_count; i += 1u) {
             if !portal_stage_shows(stages[chain.first_stage + i], p) { discard; }
