@@ -12,3 +12,5 @@ requires = [
 ]
 
 root = "view_icons_plugin"
+# It only draws: a game's dedicated server is built without it.
+client_only = true
