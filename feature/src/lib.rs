@@ -95,6 +95,7 @@ fn icon_view(device: &wgpu::Device, queue: &wgpu::Queue, png: &[u8]) -> wgpu::Te
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     helio_core::upload::write_texture(
         queue,
