@@ -2,9 +2,9 @@
 //! from every kind of icon the host names.
 
 use helio_feature_api::{pass_node, Feature, FeatureRegistrar};
-use helio_frame_api::{host_input, FrameNode, Phase};
+use helio_frame_api::{FrameNode, Phase};
 
-use crate::{BillboardPass, IconImage};
+use crate::{BillboardPass, BillboardPorts, IconImage};
 
 /// Camera-facing sprites ([`crate`]).
 pub struct BillboardFeature {
@@ -36,14 +36,13 @@ impl Feature for BillboardFeature {
     fn register(&self, registrar: &mut FeatureRegistrar<'_>) {
         // The rows are not declared as consumed buffers: their format is this
         // service's own (`view_icons_api`), and the kinds that publish them are
-        // its users, which it must not depend on. The pass names the keys it
-        // reads (`RenderPass::scene_buffers`).
+        // its users, which it must not depend on. The pass declares a scene
+        // port for each key.
         // What shader hot reload may swap without rebuilding the graph.
         registrar.swappable::<BillboardPass>();
-        // The host supplies the rows every frame.
-        registrar.node(host_input("billboards"));
         let icons = self.icons.clone();
         let visible = self.visible;
+        let keys: Vec<&'static str> = self.icons.iter().map(|icon| icon.rows).collect();
         registrar.node(
             pass_node(
                 "billboard",
@@ -58,12 +57,14 @@ impl Feature for BillboardFeature {
                         build.env.scene_format(),
                         &icons,
                     );
-                    pass.set_occluded_by_geometry(true);
                     pass.set_visibility(visible);
                     build.graph.add_pass(Box::new(pass));
                     Ok(())
                 },
             )
+            .with_declare(move |io| {
+                BillboardPorts::declare(io, &keys);
+            })
             .with_marker_after()
             .drawer(Phase::Overlay, 50),
         );

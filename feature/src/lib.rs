@@ -9,8 +9,14 @@ pub mod feature;
 pub use feature::BillboardFeature;
 
 use bytemuck::{Pod, Zeroable};
-use helio_core::graph::ResourceBuilder;
-use helio_core::{PassContext, PrepareContext, RenderPass, Result as HelioResult};
+use helio_core::graph::ports::{
+    Access, Buffer, Io, Opt, Port, PortDecl, Texture, Value,
+};
+use helio_core::{
+    BufferContract, DescriptorContext, PassContext, PortReads, PrepareContext, RenderPass,
+    Result as HelioResult,
+};
+use helio_frame_api::{color, gbuffer};
 use helio_portal_api::{PORTAL_CHAINS, PORTAL_CHAIN_COUNT, PORTAL_MASK, PORTAL_STAGES};
 
 #[cfg(feature = "host-rows")]
@@ -30,16 +36,55 @@ struct BillboardGlobals {
     _pad: [u32; 3],
 }
 
+/// The pass's ports. Each kind of icon adds a port for its own rows, so this
+/// is declared over the icons rather than through [`helio_core::graph::ports::Ports`].
+#[derive(Clone)]
+pub struct BillboardPorts {
+    color: Port<Texture>,
+    depth: Port<Texture>,
+    chains: Opt<Buffer>,
+    stages: Opt<Buffer>,
+    chain_count: Opt<Value<u32>>,
+    mask: Opt<Texture>,
+    /// One per distinct rows key, in the order of the icons.
+    rows: Vec<(&'static str, Port<Buffer>)>,
+}
+
+impl BillboardPorts {
+    pub fn declare(io: &mut Io, keys: &[&'static str]) -> Self {
+        let color = io.draw("color", color::SCENE_COLOR);
+        let depth = io.read_as("depth", gbuffer::DEPTH, Access::DepthAttachment);
+        let chains = io.maybe("portal_chains", PORTAL_CHAINS);
+        let stages = io.maybe("portal_stages", PORTAL_STAGES);
+        let chain_count = io.maybe("portal_chain_count", PORTAL_CHAIN_COUNT);
+        let mask = io.maybe("portal_mask", PORTAL_MASK);
+        let mut rows: Vec<(&'static str, Port<Buffer>)> = Vec::new();
+        for &key in keys {
+            if !rows.iter().any(|(k, _)| *k == key) {
+                rows.push((key, io.scene(BufferContract::<BillboardRow>::new(key))));
+            }
+        }
+        Self {
+            color,
+            depth,
+            chains,
+            stages,
+            chain_count,
+            mask,
+            rows,
+        }
+    }
+}
+
 pub struct BillboardPass {
+    decls: Vec<PortDecl>,
+    io: BillboardPorts,
     pipeline: wgpu::RenderPipeline,
     portal_pipeline: wgpu::RenderPipeline,
     portal_layout: wgpu::BindGroupLayout,
     portal_group: helio_core::CachedBindGroup,
     bgl_0: wgpu::BindGroupLayout,
     sources: Vec<IconSource>,
-    /// The sources' buffer keys, for the graph's declaration.
-    row_keys: &'static [&'static str],
-    occluded_by_geometry: bool,
     /// Asked every frame: whether the icons draw now (an editor capture hides them).
     visible: fn() -> bool,
 }
@@ -47,6 +92,7 @@ pub struct BillboardPass {
 /// One kind of icon: its image, and the rows it is drawn over.
 struct IconSource {
     rows: &'static str,
+    port: Port<Buffer>,
     image: wgpu::BindGroup,
     globals: wgpu::Buffer,
     /// The camera, this kind's globals and its rows; made when the rows'
@@ -54,20 +100,6 @@ struct IconSource {
     bindings: Option<wgpu::BindGroup>,
     epoch: Option<u64>,
     instances: u32,
-}
-
-/// `keys` as a `'static` list, shared by every pass with the same keys, so a
-/// rebuilt pipeline allocates nothing new.
-fn interned(keys: Vec<&'static str>) -> &'static [&'static str] {
-    static LISTS: std::sync::Mutex<Vec<&'static [&'static str]>> =
-        std::sync::Mutex::new(Vec::new());
-    let mut lists = LISTS.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some(list) = lists.iter().find(|list| ***list == *keys) {
-        return list;
-    }
-    let list: &'static [&'static str] = Box::leak(keys.into_boxed_slice());
-    lists.push(list);
-    list
 }
 
 /// The image `png` decodes to, as a texture view; one white texel if it does
@@ -123,9 +155,8 @@ impl BillboardPass {
     /// - `target_format` — colour attachment format (e.g. `Rgba16Float`)
     /// - `icons`         — the kinds of icon to draw
     ///
-    /// The pass resolves each icon's rows by key every frame
-    /// (`ctx.scene_buffers`, see `prepare()`); there is no setter for a SceneDB
-    /// handle: whoever publishes rows under a key has them drawn.
+    /// Each icon's rows are a scene port of the pass: whoever publishes rows
+    /// under a key has them drawn.
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -298,12 +329,23 @@ impl BillboardPass {
         let portal_pipeline =
             make_pipeline("Billboard Portal Pipeline", "vs_portal", "fs_portal", true);
 
+        let keys: Vec<&'static str> = icons.iter().map(|icon| icon.rows).collect();
+        let mut io = Io::default();
+        let ports = BillboardPorts::declare(&mut io, &keys);
+        let decls = io.into_ports();
         let sources = icons
             .iter()
             .map(|icon| {
                 let view = icon_view(device, queue, icon.png);
+                let port = ports
+                    .rows
+                    .iter()
+                    .find(|(key, _)| *key == icon.rows)
+                    .expect("every icon's rows have a port")
+                    .1;
                 IconSource {
                     rows: icon.rows,
+                    port,
                     image: device.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: Some("Billboard Icon Image"),
                         layout: &bgl_1,
@@ -333,14 +375,14 @@ impl BillboardPass {
         let _ = camera_buf;
 
         Self {
+            decls,
+            io: ports,
             pipeline,
             portal_pipeline,
             portal_layout,
             portal_group: helio_core::CachedBindGroup::new(),
             bgl_0,
             sources,
-            row_keys: interned(icons.iter().map(|icon| icon.rows).collect()),
-            occluded_by_geometry: true,
             visible: || true,
         }
     }
@@ -349,15 +391,11 @@ impl BillboardPass {
     pub fn set_visibility(&mut self, visible: fn() -> bool) {
         self.visible = visible;
     }
-
-    pub fn set_occluded_by_geometry(&mut self, value: bool) {
-        self.occluded_by_geometry = value;
-    }
 }
 
 impl RenderPass for BillboardPass {
-    fn scene_buffers(&self) -> &'static [&'static str] {
-        self.row_keys
+    fn ports(&self) -> &[PortDecl] {
+        &self.decls
     }
 
     fn name(&self) -> &'static str {
@@ -367,42 +405,13 @@ impl RenderPass for BillboardPass {
     /// A member while some icon has a live row. Hosts register columns up
     /// front, so a column's presence alone says nothing.
     fn is_member(&mut self, scene: &mut helio_core::SceneContent<'_>) -> bool {
-        self.row_keys.iter().any(|rows| scene.holds_rows(rows))
-    }
-
-    fn reads(&self) -> &'static [&'static str] {
-        &[
-            helio_frame_api::color::SCENE_COLOR,
-            helio_frame_api::depth::FULL_RES_DEPTH,
-            "billboards",
-            helio_frame_api::gbuffer::DEPTH,
-        ]
-    }
-
-    fn writes(&self) -> &'static [&'static str] {
-        // Draws (LoadOp::Load) directly onto pre_aa when occluded_by_geometry —
-        // see render_pass_descriptor() below. Declaring this lets the render
-        // graph see the real dependency for subpass fusion.
-        &[helio_frame_api::color::SCENE_COLOR]
-    }
-
-    fn declare_resources(&self, builder: &mut ResourceBuilder) {
-        builder.read(helio_frame_api::color::SCENE_COLOR);
-        builder.read(helio_frame_api::depth::FULL_RES_DEPTH);
-        builder.read("billboards");
-        builder.read_optional(PORTAL_CHAINS);
-        builder.read_optional(PORTAL_STAGES);
-        builder.read_optional(PORTAL_MASK);
+        self.sources.iter().any(|source| scene.holds_rows(source.rows))
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) -> HelioResult<()> {
-        // Resolve each icon's rows by key every frame: no renderer method, no
-        // stored SceneDB handle. A kind with no buffer yet draws nothing.
+        // A kind with no buffer yet draws nothing.
         for source in &mut self.sources {
-            let Some(handle) = ctx
-                .scene_buffers
-                .get(helio_core::BufferKey::of(source.rows))
-            else {
+            let Some(handle) = ctx.rows(source.port) else {
                 source.instances = 0;
                 continue;
             };
@@ -444,42 +453,18 @@ impl RenderPass for BillboardPass {
         Ok(())
     }
 
-    fn render_pass_descriptor_with_storage<'a>(
+    fn render_pass_descriptor<'a>(
         &'a self,
-        target: &'a wgpu::TextureView,
-        depth: &'a wgpu::TextureView,
-        resources: &'a helio_core::ResourceRegistry<'a>,
+        ctx: &DescriptorContext<'a>,
         storage: &'a mut helio_core::RenderFrameStorage,
     ) -> Option<wgpu::RenderPassDescriptor<'a>> {
         // Always returns Some, even with zero instances (execute() then draws
         // nothing) — a pass that conditionally returns None based on per-frame
         // state can never safely participate in subpass-chain fusion, since the
         // executor decides chain membership once via a lock-time probe.
-        let pre_aa = resources.get(helio_core::ResourceKey::new(
-            helio_frame_api::color::SCENE_COLOR,
-        ));
-        let target_view = if self.occluded_by_geometry {
-            pre_aa.unwrap_or(target)
-        } else {
-            target
-        };
-
-        // `pre_aa` is internal-resolution (render-scaled); `target` is full
-        // output resolution. Depth must track whichever one color actually
-        // resolved to, or wgpu rejects the pass for mismatched attachment
-        // extents whenever render_scale < 1.0.
-        let depth_view = if self.occluded_by_geometry && pre_aa.is_some() {
-            depth
-        } else {
-            resources
-                .get(helio_core::ResourceKey::new(
-                    helio_frame_api::depth::FULL_RES_DEPTH,
-                ))
-                .unwrap_or(depth)
-        };
         let color_attachments: &'a [Option<wgpu::RenderPassColorAttachment<'a>>] = storage
             .retain_boxed_slice(Box::new([Some(wgpu::RenderPassColorAttachment {
-                view: target_view,
+                view: ctx.ports.view(self.io.color),
                 resolve_target: None,
                 depth_slice: None,
                 ops: wgpu::Operations {
@@ -491,7 +476,7 @@ impl RenderPass for BillboardPass {
             label: Some("Billboard"),
             color_attachments,
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: depth_view,
+                view: ctx.ports.view(self.io.depth),
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
@@ -508,15 +493,14 @@ impl RenderPass for BillboardPass {
         if !(self.visible)() || self.sources.iter().all(|source| source.instances == 0) {
             return Ok(());
         }
-        let count = ctx.registry.get(PORTAL_CHAIN_COUNT).unwrap_or_default();
+        let count = ctx.try_value(self.io.chain_count).map_or(0, |count| *count);
         let portal_group = match (
             wgpu::BufferSize::new(
                 u64::from(count) * size_of::<helio_portal_api::GpuPortalChain>() as u64,
             ),
-            ctx.registry.buffer_binding(PORTAL_CHAINS),
-            ctx.registry.buffer_binding(PORTAL_STAGES),
-            ctx.registry
-                .texture_view(helio_core::ResourceKey::new(PORTAL_MASK)),
+            ctx.try_buffer(self.io.chains),
+            ctx.try_buffer(self.io.stages),
+            ctx.try_view(self.io.mask),
         ) {
             (Some(size), Some(chains), Some(stages), Some(mask)) => {
                 Some(self.portal_group.get_or_create(
@@ -528,7 +512,7 @@ impl RenderPass for BillboardPass {
                             wgpu::BindGroupEntry {
                                 binding: 0,
                                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                    buffer: chains,
+                                    buffer: &chains,
                                     offset: 0,
                                     size: Some(size),
                                 }),
@@ -539,7 +523,7 @@ impl RenderPass for BillboardPass {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 2,
-                                resource: wgpu::BindingResource::TextureView(mask),
+                                resource: wgpu::BindingResource::TextureView(&mask),
                             },
                         ],
                     },
