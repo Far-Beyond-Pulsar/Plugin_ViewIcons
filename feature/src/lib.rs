@@ -9,9 +9,7 @@ pub mod feature;
 pub use feature::BillboardFeature;
 
 use bytemuck::{Pod, Zeroable};
-use helio_core::graph::ports::{
-    Access, Buffer, Io, Opt, Port, PortDecl, Texture, Value,
-};
+use helio_core::graph::ports::{Access, Buffer, Io, Opt, Port, PortDecl, Texture, Value};
 use helio_core::{
     BufferContract, DescriptorContext, PassContext, PortReads, PrepareContext, RenderPass,
     Result as HelioResult,
@@ -405,7 +403,9 @@ impl RenderPass for BillboardPass {
     /// A member while some icon has a live row. Hosts register columns up
     /// front, so a column's presence alone says nothing.
     fn is_member(&mut self, scene: &mut helio_core::SceneContent<'_>) -> bool {
-        self.sources.iter().any(|source| scene.holds_rows(source.rows))
+        self.sources
+            .iter()
+            .any(|source| scene.holds_rows(source.rows))
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) -> HelioResult<()> {

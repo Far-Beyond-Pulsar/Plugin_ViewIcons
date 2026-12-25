@@ -29,7 +29,10 @@ fn render_features() -> helio_feature_api::FeatureSet {
             png: registration.png,
         })
         .collect();
-    helio_feature_api::FeatureSet::new().with(BillboardFeature::new(icons).with_visibility(engine_backend::scene::helio_bridge::editor_icons_visible))
+    helio_feature_api::FeatureSet::new().with(
+        BillboardFeature::new(icons)
+            .with_visibility(engine_backend::scene::helio_bridge::editor_icons_visible),
+    )
 }
 
 #[cfg(feature = "dll")]
