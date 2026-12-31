@@ -30,7 +30,7 @@ serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
 image = { workspace = true, features = ["png"] }
-pollster = "=0.4.0"
+pollster = { workspace = true }
 
 [[test]]
 name = "aspect_fit"
@@ -39,3 +39,6 @@ path = "tests/aspect_fit.rs"
 [[test]]
 name = "scene_component"
 path = "tests/scene_component.rs"
+
+[lints]
+workspace = true
