@@ -165,5 +165,5 @@ fn billboard_color(in: VertexOut, tex_color: vec4<f32>) -> vec4<f32> {
     let rgb   = tex_color.rgb * in.color.rgb;
     let alpha = tex_color.a   * in.color.a;
     if alpha < 0.01 { discard; }
-    return vec4<f32>(rgb, alpha);
+    return vec4<f32>(helio_scene_color(rgb, cameras[0].view_info.z), alpha);
 }
