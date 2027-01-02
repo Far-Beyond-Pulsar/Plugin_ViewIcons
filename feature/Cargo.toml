@@ -5,12 +5,16 @@ edition = "2021"
 description = "Helio render pass: camera-facing sprites, one image per source of rows"
 license = "MIT OR Apache-2.0"
 
+[package.metadata.cargo-shear]
+# Named only by what the macros expand to.
+ignored = ["pulsar_reflection", "pulsar_scenedb"]
+
 [features]
 default = ["gpu"]
 gpu = []
 # A row component for standalone hosts (`host_rows`): examples and tests
 # enable it; engines derive the rows from their own components.
-host-rows = ["dep:pulsar_scenedb_derive", "dep:serde_json"]
+host-rows = ["dep:pulsar_scenedb_derive"]
 
 [dependencies]
 view-icons-api = { workspace = true }
@@ -25,8 +29,6 @@ wgpu      = { workspace = true }
 bytemuck  = { workspace = true, features = ["derive"] }
 pulsar_scenedb = { workspace = true }
 pulsar_scenedb_derive = { workspace = true, optional = true }
-# `#[derive(SceneStore)]` expands to `::serde_json`, `::wgpu` and reflection paths.
-serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
 image = { workspace = true, features = ["png"] }
