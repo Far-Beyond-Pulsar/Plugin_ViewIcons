@@ -2,6 +2,9 @@
 name = "view_icons_plugin"
 version = "0.1.0"
 edition = "2024"
+authors = ["Far Beyond Pulsar"]
+license = "MPL-2.0"
+repository = "https://github.com/Far-Beyond-Pulsar/Plugin_ViewIcons"
 publish = false
 description = "Viewport icons (`pulsar.view_icons`): the plugin's root crate, which draws every registered icon"
 
